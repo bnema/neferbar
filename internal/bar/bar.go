@@ -887,6 +887,9 @@ func (b *Bar) Key(ev *neferclient.KeyEvent) {
 	}
 }
 
+// ModifiersChanged is ignored: popups read modifiers from key events.
+func (b *Bar) ModifiersChanged(neferclient.Modifiers) {}
+
 // KeyboardFocus tells a popup whether it has the keyboard.
 func (b *Bar) KeyboardFocus(id neferclient.SurfaceID, focused bool) {
 	if b.pop.Is(id) {
@@ -965,13 +968,19 @@ func (b *Bar) handlePointer(ev *neferclient.PointerEvent, scale float64, cellW i
 			b.ptr.button(b.lay, col, ev.Button, ev.Serial)
 		}
 	case neferclient.PointerAxis:
-		delta := ev.DY
-		if ev.Axis == neferclient.AxisHorizontal {
-			delta = ev.DX
+		// One event per wl_pointer frame: both axes, then their stops.
+		if ev.DY != 0 || ev.Value120Y != 0 {
+			b.ptr.axis(b.lay, col, axisVertical, ev.Value120Y, ev.DY)
 		}
-		b.ptr.axis(b.lay, col, ev.Axis, ev.Value120, delta)
-	case neferclient.PointerAxisStop:
-		b.ptr.wheel.stop(ev.Axis)
+		if ev.DX != 0 || ev.Value120X != 0 {
+			b.ptr.axis(b.lay, col, axisHorizontal, ev.Value120X, ev.DX)
+		}
+		if ev.StopY {
+			b.ptr.wheel.stop(axisVertical)
+		}
+		if ev.StopX {
+			b.ptr.wheel.stop(axisHorizontal)
+		}
 	}
 }
 

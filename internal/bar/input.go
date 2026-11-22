@@ -135,6 +135,12 @@ func (p *pointerState) button(lay *layout.Layout, col int, code uint32, serial u
 	p.send(m, b)
 }
 
+// Scroll axes, indexing wheelAcc.
+const (
+	axisVertical   uint32 = 0
+	axisHorizontal uint32 = 1
+)
+
 // axis handles one scroll event at column col.
 func (p *pointerState) axis(lay *layout.Layout, col int, axis uint32, value120 int32, delta float64) {
 	steps := p.wheel.add(axis, value120, delta)
@@ -147,9 +153,9 @@ func (p *pointerState) axis(lay *layout.Layout, col int, axis uint32, value120 i
 	}
 	var dir string
 	switch {
-	case axis == neferclient.AxisVertical && steps > 0:
+	case axis == axisVertical && steps > 0:
 		dir = "down"
-	case axis == neferclient.AxisVertical:
+	case axis == axisVertical:
 		dir = "up"
 	case steps > 0:
 		dir = "right"

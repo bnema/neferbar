@@ -80,12 +80,12 @@ func TestClickTokensAndButtons(t *testing.T) {
 func TestScrollLines(t *testing.T) {
 	r := newInputRig(t)
 	var p pointerState
-	p.axis(r.lay, 1, neferclient.AxisVertical, 120, 0)
-	p.axis(r.lay, 1, neferclient.AxisVertical, -240, 0)
-	p.axis(r.lay, 2, neferclient.AxisHorizontal, 120, 0)
-	p.axis(r.lay, 2, neferclient.AxisHorizontal, -120, 0)
-	p.axis(r.lay, 2, neferclient.AxisVertical, 0, 100) // continuous after a wheel: ignored
-	p.axis(r.lay, 6, neferclient.AxisVertical, 120, 0) // not interactive
+	p.axis(r.lay, 1, axisVertical, 120, 0)
+	p.axis(r.lay, 1, axisVertical, -240, 0)
+	p.axis(r.lay, 2, axisHorizontal, 120, 0)
+	p.axis(r.lay, 2, axisHorizontal, -120, 0)
+	p.axis(r.lay, 2, axisVertical, 0, 100) // continuous after a wheel: ignored
+	p.axis(r.lay, 6, axisVertical, 120, 0) // not interactive
 	want := []string{"scroll down 1 1", "scroll up 2 1", "scroll right 1 2", "scroll left 1 2"}
 	if got := drain(r.a); !slices.Equal(got, want) {
 		t.Fatalf("lines = %q, want %q", got, want)
@@ -100,13 +100,13 @@ func TestWheelAccumulator(t *testing.T) {
 		d    float64
 		want int32
 	}{
-		{neferclient.AxisVertical, 120, 0, 1},
-		{neferclient.AxisVertical, 240, 0, 2},
-		{neferclient.AxisVertical, -120, 0, -1},
-		{neferclient.AxisVertical, 60, 0, 0},
-		{neferclient.AxisVertical, 60, 0, 1}, // two half notches
-		{neferclient.AxisHorizontal, 120, 0, 1},
-		{neferclient.AxisVertical, 0, 50, 0}, // continuous after a wheel is ignored
+		{axisVertical, 120, 0, 1},
+		{axisVertical, 240, 0, 2},
+		{axisVertical, -120, 0, -1},
+		{axisVertical, 60, 0, 0},
+		{axisVertical, 60, 0, 1}, // two half notches
+		{axisHorizontal, 120, 0, 1},
+		{axisVertical, 0, 50, 0}, // continuous after a wheel is ignored
 	} {
 		if got := a.add(c.axis, c.v120, c.d); got != c.want {
 			t.Errorf("add(%d, %d, %v) = %d, want %d", c.axis, c.v120, c.d, got, c.want)
@@ -117,7 +117,7 @@ func TestWheelAccumulator(t *testing.T) {
 		d    float64
 		want int32
 	}{{15, 1}, {10, 0}, {5, 1}, {-30, -2}, {7, 0}} {
-		if got := a.add(neferclient.AxisVertical, 0, c.d); got != c.want {
+		if got := a.add(axisVertical, 0, c.d); got != c.want {
 			t.Errorf("continuous %v = %d, want %d", c.d, got, c.want)
 		}
 	}
@@ -188,7 +188,7 @@ func TestPointerAllocs(t *testing.T) {
 	}
 	if got := testing.AllocsPerRun(200, func() {
 		p.button(r.lay, 1, btnLeft, 1)
-		p.axis(r.lay, 1, neferclient.AxisVertical, 120, 0)
+		p.axis(r.lay, 1, axisVertical, 120, 0)
 		p.leave()
 	}); got > 0 {
 		t.Errorf("click/scroll/leave allocate %.1f objects; want 0", got)
@@ -205,7 +205,7 @@ func TestRecreatingTheSurfaceResetsPointerState(t *testing.T) {
 	r := newInputRig(t)
 	b := &Bar{lay: r.lay}
 	b.ptr.motion(r.lay, 2)
-	b.ptr.wheel.add(neferclient.AxisVertical, 120, 0)
+	b.ptr.wheel.add(axisVertical, 120, 0)
 	b.input.update(r.lay, inputKey{cellW: 10, scale: 1, height: 20})
 	drain(r.a)
 
@@ -239,25 +239,31 @@ func TestFailedInputRegionIsRetried(t *testing.T) {
 func TestAxisStopClearsTheTouchpadRemainder(t *testing.T) {
 	r := newInputRig(t)
 	b := &Bar{lay: r.lay, sid: 1}
-	axis := func(kind neferclient.PointerKind, ax uint32, dy float64) {
-		b.handlePointer(&neferclient.PointerEvent{Surface: 1, Kind: kind, X: 1, Axis: ax, DY: dy}, 1, 10)
+	axis := func(ev neferclient.PointerEvent) {
+		ev.Surface, ev.Kind, ev.X = 1, neferclient.PointerAxis, 1
+		b.handlePointer(&ev, 1, 10)
 	}
-	axis(neferclient.PointerAxis, neferclient.AxisVertical, 10) // 10 of 15 px: no step yet
-	axis(neferclient.PointerAxisStop, neferclient.AxisVertical, 0)
-	axis(neferclient.PointerAxis, neferclient.AxisVertical, 10) // would complete a step if 10 were kept
+	axis(neferclient.PointerEvent{DY: 10}) // 10 of 15 px: no step yet
+	axis(neferclient.PointerEvent{StopY: true})
+	axis(neferclient.PointerEvent{DY: 10}) // would complete a step if 10 were kept
 	if got := drain(r.a); len(got) != 0 {
 		t.Fatalf("lines = %q; the remainder crossed a gesture", got)
 	}
-	axis(neferclient.PointerAxis, neferclient.AxisVertical, 10)
+	axis(neferclient.PointerEvent{DY: 10})
 	if got := drain(r.a); !slices.Equal(got, []string{"scroll down 1 0"}) {
 		t.Fatalf("lines = %q, want one step", got)
 	}
 	// Stopping the other axis leaves this one alone.
-	axis(neferclient.PointerAxis, neferclient.AxisVertical, 10)
-	axis(neferclient.PointerAxisStop, neferclient.AxisHorizontal, 0)
-	axis(neferclient.PointerAxis, neferclient.AxisVertical, 5)
+	axis(neferclient.PointerEvent{DY: 10})
+	axis(neferclient.PointerEvent{StopX: true})
+	axis(neferclient.PointerEvent{DY: 5})
 	if got := drain(r.a); !slices.Equal(got, []string{"scroll down 1 0"}) {
 		t.Fatalf("lines = %q; the other axis's stop cleared this one", got)
+	}
+	// A frame with both axes scrolls both; a wheel frame counts notches.
+	axis(neferclient.PointerEvent{DX: 15, DY: 15, Value120X: 120, Value120Y: -120, Source: neferclient.AxisSourceWheel})
+	if got := drain(r.a); !slices.Equal(got, []string{"scroll up 1 0", "scroll right 1 0"}) {
+		t.Fatalf("lines = %q, want one step on each axis", got)
 	}
 	var a wheelAcc
 	a.stop(7) // unknown axis: no panic
