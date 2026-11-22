@@ -3,6 +3,7 @@ package popup
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"bnema.dev/neferclient"
+	"bnema.dev/nefergui"
 
 	"github.com/bnema/neferbar/internal/module"
 )
@@ -341,5 +343,31 @@ func TestFitToScrollsAMenuThatCannotBeResized(t *testing.T) {
 	m.fitTo(400, 1)
 	if m.scrollH < 1 {
 		t.Fatalf("scroll height %d", m.scrollH)
+	}
+}
+
+func TestAxisInputForwardsTheWholeFrame(t *testing.T) {
+	for _, c := range []struct {
+		ev   neferclient.PointerEvent
+		want nefergui.Input
+	}{
+		{neferclient.PointerEvent{DY: 15, Value120Y: 120, Source: neferclient.AxisSourceWheel, Time: 40},
+			nefergui.Input{Kind: nefergui.InputPointerAxis, DY: 15, Value120Y: 120, Source: nefergui.AxisSourceWheel, Time: 40 * time.Millisecond}},
+		{neferclient.PointerEvent{DX: -3, Source: neferclient.AxisSourceFinger},
+			nefergui.Input{Kind: nefergui.InputPointerAxis, DX: -3, Source: nefergui.AxisSourceFinger}},
+		{neferclient.PointerEvent{Source: neferclient.AxisSourceFinger, StopX: true, StopY: true},
+			nefergui.Input{Kind: nefergui.InputPointerAxis, Source: nefergui.AxisSourceFinger, StopX: true, StopY: true}},
+		{neferclient.PointerEvent{DY: 2, Source: neferclient.AxisSourceContinuous},
+			nefergui.Input{Kind: nefergui.InputPointerAxis, DY: 2, Source: nefergui.AxisSourceContinuous}},
+		{neferclient.PointerEvent{DX: 15, Value120X: 120, Source: neferclient.AxisSourceWheelTilt},
+			nefergui.Input{Kind: nefergui.InputPointerAxis, DX: 15, Value120X: 120, Source: nefergui.AxisSourceWheelTilt}},
+		{neferclient.PointerEvent{DY: 1},
+			nefergui.Input{Kind: nefergui.InputPointerAxis, DY: 1, Source: nefergui.AxisSourceUnknown}},
+	} {
+		var in nefergui.Input
+		axisInput(&in, &c.ev)
+		if !reflect.DeepEqual(in, c.want) {
+			t.Errorf("axisInput(%+v) = %+v, want %+v", c.ev, in, c.want)
+		}
 	}
 }

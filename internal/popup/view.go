@@ -154,7 +154,7 @@ const (
 func menuView(f *nefergui.Frame, m *menuModel) {
 	parent := f.Root()
 	if m.scroll {
-		parent = parent.Scroll(nefergui.Key("scroll"), nefergui.Inline("height: "+strconv.Itoa(m.scrollH)+"px"))
+		parent = parent.Scroll(nefergui.Key("scroll"), nefergui.Inline("height: "+strconv.Itoa(m.scrollH)+"px; scrollbar-width: thin"))
 	}
 	col := parent.Column()
 	if m.inSubmenu() {
