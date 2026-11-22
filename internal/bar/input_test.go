@@ -84,9 +84,9 @@ func TestScrollLines(t *testing.T) {
 	p.axis(r.lay, 1, axisVertical, -240, 0)
 	p.axis(r.lay, 2, axisHorizontal, 120, 0)
 	p.axis(r.lay, 2, axisHorizontal, -120, 0)
-	p.axis(r.lay, 2, axisVertical, 0, 100) // continuous after a wheel: ignored
+	p.axis(r.lay, 2, axisVertical, 0, 100) // a touchpad after a wheel: 100 px = 6 steps
 	p.axis(r.lay, 6, axisVertical, 120, 0) // not interactive
-	want := []string{"scroll down 1 1", "scroll up 2 1", "scroll right 1 2", "scroll left 1 2"}
+	want := []string{"scroll down 1 1", "scroll up 2 1", "scroll right 1 2", "scroll left 1 2", "scroll down 6 2"}
 	if got := drain(r.a); !slices.Equal(got, want) {
 		t.Fatalf("lines = %q, want %q", got, want)
 	}
@@ -106,7 +106,8 @@ func TestWheelAccumulator(t *testing.T) {
 		{axisVertical, 60, 0, 0},
 		{axisVertical, 60, 0, 1}, // two half notches
 		{axisHorizontal, 120, 0, 1},
-		{axisVertical, 0, 50, 0}, // continuous after a wheel is ignored
+		{axisVertical, 120, 15, 1}, // a wheel frame's pixels are not counted again
+		{axisVertical, 0, 50, 3},   // a touchpad after a wheel counts
 	} {
 		if got := a.add(c.axis, c.v120, c.d); got != c.want {
 			t.Errorf("add(%d, %d, %v) = %d, want %d", c.axis, c.v120, c.d, got, c.want)
@@ -260,6 +261,20 @@ func TestAxisStopClearsTheTouchpadRemainder(t *testing.T) {
 	if got := drain(r.a); !slices.Equal(got, []string{"scroll down 1 0"}) {
 		t.Fatalf("lines = %q; the other axis's stop cleared this one", got)
 	}
+	// Within one frame the delta counts before the stop clears the rest.
+	b.ptr.wheel.reset()
+	axis(neferclient.PointerEvent{DY: 10, StopY: true})
+	axis(neferclient.PointerEvent{DY: 10})
+	if got := drain(r.a); len(got) != 0 {
+		t.Fatalf("lines = %q; the stopped frame's remainder was kept", got)
+	}
+	// StopX clears the horizontal remainder.
+	axis(neferclient.PointerEvent{DX: 10, StopX: true})
+	axis(neferclient.PointerEvent{DX: 10})
+	if got := drain(r.a); len(got) != 0 {
+		t.Fatalf("lines = %q; the horizontal remainder crossed a gesture", got)
+	}
+	b.ptr.wheel.reset()
 	// A frame with both axes scrolls both; a wheel frame counts notches.
 	axis(neferclient.PointerEvent{DX: 15, DY: 15, Value120X: 120, Value120Y: -120, Source: neferclient.AxisSourceWheel})
 	if got := drain(r.a); !slices.Equal(got, []string{"scroll up 1 0", "scroll right 1 0"}) {

@@ -181,12 +181,11 @@ func interactiveAt(lay *layout.Layout, col int) (*module.Module, int) {
 }
 
 // wheelAcc counts scroll steps. A wheel reports notches in 1/120 units; a
-// touchpad reports pixels. A compositor may send both for a wheel, so once a
-// 1/120 value was seen the pixels are ignored until the pointer leaves.
+// touchpad reports pixels. A wheel frame carries both: its notches count and
+// its pixels are ignored.
 type wheelAcc struct {
-	wheel bool
-	v120  [2]int32
-	px    [2]float64
+	v120 [2]int32
+	px   [2]float64
 }
 
 func (a *wheelAcc) reset() { *a = wheelAcc{} }
@@ -212,14 +211,10 @@ func (a *wheelAcc) add(axis uint32, value120 int32, delta float64) int32 {
 		return 0
 	}
 	if value120 != 0 {
-		a.wheel = true
 		a.v120[axis] += value120
 		steps := a.v120[axis] / 120
 		a.v120[axis] -= steps * 120
 		return steps
-	}
-	if a.wheel {
-		return 0
 	}
 	a.px[axis] += delta
 	steps := int32(a.px[axis] / pxPerStep)
