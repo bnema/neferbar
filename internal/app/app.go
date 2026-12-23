@@ -12,7 +12,7 @@ import (
 	"unicode"
 
 	wlr "bnema.dev/go-wayland-bindings/client/wlrforeigntoplevelmanagement"
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 	wl "bnema.dev/wlturbo"
 )
 
@@ -162,7 +162,7 @@ func Clean(s string) string {
 // changes, until ctx ends or the connection fails. display is the Wayland
 // socket; empty uses $WAYLAND_DISPLAY.
 func Watch(ctx context.Context, display string, emit func(Window) error) error {
-	conn, err := neferclient.Connect(ctx, display)
+	conn, err := wayland.Connect(ctx, display)
 	if err != nil {
 		return fmt.Errorf("cannot connect to the compositor: %w", err)
 	}
@@ -181,7 +181,7 @@ func Watch(ctx context.Context, display string, emit func(Window) error) error {
 		})
 		return m
 	})
-	if errors.Is(err, neferclient.ErrGlobalNotFound) {
+	if errors.Is(err, wayland.ErrGlobalNotFound) {
 		return errors.New("this compositor does not offer zwlr_foreign_toplevel_manager_v1, so the focused window is unknown")
 	}
 	if err != nil {

@@ -47,7 +47,7 @@ func CSS(s Style) string {
 	b.WriteString(".table { column-gap: 1.5em; }\n")
 	b.WriteString(".key { opacity: 0.7; }\n")
 	b.WriteString("button.item, checkbox.item { text-align: left; background-color: transparent; padding: 2px 12px; }\n")
-	// nefergui paints the 1em check box centered in the left padding: leave
+	// gui paints the 1em check box centered in the left padding: leave
 	// room on both sides of it so the label does not touch the box.
 	b.WriteString("checkbox.item { padding-left: 2em; }\n")
 	fmt.Fprintf(&b, "button.item:hover, checkbox.item:hover, button.item:focus-visible, checkbox.item:focus-visible { background-color: %s; color: %s; }\n", ac, bg)
@@ -75,7 +75,7 @@ func RemoveCSS() {
 }
 
 // WriteCSS stores css as CSSPath (directory 0700, file 0600, replaced
-// atomically) and returns the path. nefergui reads its stylesheet from a path.
+// atomically) and returns the path. gui reads its stylesheet from a path.
 // Call RemoveCSS when done.
 func WriteCSS(css string) (string, error) {
 	path, err := CSSPath()

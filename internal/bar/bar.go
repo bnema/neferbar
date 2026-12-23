@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 
 	"bnema.dev/kvconf"
 	"github.com/bnema/neferbar/internal/config"
@@ -53,9 +53,9 @@ type Bar struct {
 	display string
 	fg, bg  [3]uint8
 
-	conn *neferclient.Conn
-	surf *neferclient.Surface
-	sid  neferclient.SurfaceID
+	conn *wayland.Conn
+	surf *wayland.Surface
+	sid  wayland.SurfaceID
 
 	configured bool
 	canPresent bool
@@ -68,7 +68,7 @@ type Bar struct {
 
 	dev  *gpu.Device
 	node *syncobj.Node
-	fb   *neferclient.Feedback
+	fb   *wayland.Feedback
 	rend *gpu.Renderer
 	mod  gpu.Modifier
 
@@ -402,7 +402,7 @@ func (b *Bar) applyConfig(next config.Config) {
 // Run connects to the compositor and serves until ctx ends or the surface is
 // closed. It returns the first fatal error.
 func (b *Bar) Run(ctx context.Context) (err error) {
-	b.conn, err = neferclient.Connect(ctx, b.display)
+	b.conn, err = wayland.Connect(ctx, b.display)
 	if err != nil {
 		return connectError(b.display, err)
 	}
@@ -474,7 +474,7 @@ func findFonts(family string, log *slog.Logger) (glyph.Paths, error) {
 	return p, nil
 }
 
-// socketPath mirrors how neferclient resolves the socket, for error messages.
+// socketPath mirrors how libnefer/wayland resolves the socket, for error messages.
 func socketPath(display string) string {
 	if display == "" {
 		display = os.Getenv("WAYLAND_DISPLAY")
@@ -506,22 +506,22 @@ func connectError(display string, err error) error {
 func estimateHeight(px float64) int32 { return int32(math.Ceil(px * 1.5)) }
 
 // edge is the layer-shell anchor for a bar.position value.
-func edge(position string) neferclient.Anchor {
+func edge(position string) wayland.Anchor {
 	if position == "bottom" {
-		return neferclient.AnchorBottom
+		return wayland.AnchorBottom
 	}
-	return neferclient.AnchorTop
+	return wayland.AnchorTop
 }
 
 func (b *Bar) createSurface(h int32) error {
-	surf, err := b.conn.NewLayerSurface(neferclient.LayerConfig{
+	surf, err := b.conn.NewLayerSurface(wayland.LayerConfig{
 		Output:        b.cfg.Bar.Output,
 		Namespace:     "neferbar",
-		Level:         neferclient.LayerTop,
-		Anchors:       edge(b.cfg.Bar.Position) | neferclient.AnchorLeft | neferclient.AnchorRight,
+		Level:         wayland.LayerTop,
+		Anchors:       edge(b.cfg.Bar.Position) | wayland.AnchorLeft | wayland.AnchorRight,
 		ExclusiveZone: h,
 		Height:        h,
-		InputRects:    []neferclient.Rect{}, // read only: click-through
+		InputRects:    []wayland.Rect{}, // read only: click-through
 	})
 	if err != nil {
 		return fmt.Errorf("layer surface: %w", err)
@@ -579,10 +579,10 @@ func (b *Bar) present() error {
 	f := &b.frame
 	if f.NewBuffer {
 		img := f.Image
-		buf := neferclient.Buffer{
+		buf := wayland.Buffer{
 			Width: img.Width, Height: img.Height, FourCC: gpu.DRMFormatXRGB8888, Modifier: img.Modifier, PlaneCount: 1,
 		}
-		buf.Planes[0] = neferclient.Plane{FD: img.FD, Offset: img.Offset, Stride: img.Stride}
+		buf.Planes[0] = wayland.Plane{FD: img.FD, Offset: img.Offset, Stride: img.Stride}
 		if err := b.surf.ImportBuffer(uint64(f.Slot), &buf); err != nil {
 			return fmt.Errorf("import buffer: %w", err)
 		}
@@ -600,7 +600,7 @@ func (b *Bar) present() error {
 		}
 		b.haveAcquire = true
 	}
-	err := b.surf.Present(&neferclient.Present{
+	err := b.surf.Present(&wayland.Present{
 		Buffer:          uint64(f.Slot),
 		AcquireTimeline: acquireTimelineID,
 		ReleaseTimeline: uint64(f.Slot),
@@ -816,7 +816,7 @@ func (b *Bar) geometryChanged() {
 // Handler methods. Events of a replaced surface are ignored.
 
 // Configure marks the surface presentable and rebuilds as needed.
-func (b *Bar) Configure(id neferclient.SurfaceID, _, _ int32) {
+func (b *Bar) Configure(id wayland.SurfaceID, _, _ int32) {
 	if b.pop.Is(id) {
 		b.pop.Configure()
 		return
@@ -832,7 +832,7 @@ func (b *Bar) Configure(id neferclient.SurfaceID, _, _ int32) {
 }
 
 // Scale follows the monitor's preferred scale.
-func (b *Bar) Scale(id neferclient.SurfaceID, _ float64) {
+func (b *Bar) Scale(id wayland.SurfaceID, _ float64) {
 	if b.pop.Is(id) {
 		b.pop.Scale()
 		return
@@ -844,7 +844,7 @@ func (b *Bar) Scale(id neferclient.SurfaceID, _ float64) {
 
 // FeedbackDone records the compositor's formats; a changed main device is not
 // followed.
-func (b *Bar) FeedbackDone(id neferclient.SurfaceID) {
+func (b *Bar) FeedbackDone(id wayland.SurfaceID) {
 	if id != b.sid {
 		return
 	}
@@ -862,7 +862,7 @@ func (b *Bar) FeedbackDone(id neferclient.SurfaceID) {
 }
 
 // Frame allows the next Present.
-func (b *Bar) Frame(id neferclient.SurfaceID) {
+func (b *Bar) Frame(id wayland.SurfaceID) {
 	if b.pop.Is(id) {
 		b.pop.Frame()
 		return
@@ -874,31 +874,31 @@ func (b *Bar) Frame(id neferclient.SurfaceID) {
 
 // PopupDone is called when the compositor dismisses a popup of the bar: an
 // outside click, a denied grab. A menu tells its script.
-func (b *Bar) PopupDone(id neferclient.SurfaceID) {
+func (b *Bar) PopupDone(id wayland.SurfaceID) {
 	if b.pop.Is(id) {
 		b.pop.PopupDone()
 	}
 }
 
 // Key goes to the popup that has the keyboard.
-func (b *Bar) Key(ev *neferclient.KeyEvent) {
+func (b *Bar) Key(ev *wayland.KeyEvent) {
 	if b.pop.Is(ev.Surface) {
 		b.pop.Key(ev)
 	}
 }
 
 // ModifiersChanged is ignored: popups read modifiers from key events.
-func (b *Bar) ModifiersChanged(neferclient.Modifiers) {}
+func (b *Bar) ModifiersChanged(wayland.Modifiers) {}
 
 // KeyboardFocus tells a popup whether it has the keyboard.
-func (b *Bar) KeyboardFocus(id neferclient.SurfaceID, focused bool) {
+func (b *Bar) KeyboardFocus(id wayland.SurfaceID, focused bool) {
 	if b.pop.Is(id) {
 		b.pop.KeyboardFocus(focused)
 	}
 }
 
 // Closed ends the loop when the compositor closes the surface.
-func (b *Bar) Closed(id neferclient.SurfaceID) {
+func (b *Bar) Closed(id wayland.SurfaceID) {
 	if b.pop.Is(id) {
 		b.closePopup()
 		return
@@ -937,7 +937,7 @@ func (b *Bar) syncInputRegion() {
 }
 
 // Pointer turns pointer events over the bar into lines for interactive modules.
-func (b *Bar) Pointer(ev *neferclient.PointerEvent) {
+func (b *Bar) Pointer(ev *wayland.PointerEvent) {
 	if b.pop.Is(ev.Surface) {
 		b.pop.Pointer(ev)
 		return
@@ -950,24 +950,24 @@ func (b *Bar) Pointer(ev *neferclient.PointerEvent) {
 }
 
 // handlePointer is Pointer for an event over the bar surface.
-func (b *Bar) handlePointer(ev *neferclient.PointerEvent, scale float64, cellW int) {
+func (b *Bar) handlePointer(ev *wayland.PointerEvent, scale float64, cellW int) {
 	col := cellColumn(ev.X, scale, cellW)
 	switch ev.Kind {
-	case neferclient.PointerEnter, neferclient.PointerMotion:
+	case wayland.PointerEnter, wayland.PointerMotion:
 		before := b.ptr.hover
 		b.ptr.motion(b.lay, col)
 		if b.ptr.hover != before {
 			b.closeTooltip() // the pointer moved to another module
 		}
-	case neferclient.PointerLeave:
+	case wayland.PointerLeave:
 		b.ptr.leave()
 		b.closeTooltip()
-	case neferclient.PointerButton:
+	case wayland.PointerButton:
 		if ev.Pressed {
 			b.closePopup() // a press on the bar ends a tooltip or a menu
 			b.ptr.button(b.lay, col, ev.Button, ev.Serial)
 		}
-	case neferclient.PointerAxis:
+	case wayland.PointerAxis:
 		// One event per wl_pointer frame: both axes, then their stops.
 		if ev.DY != 0 || ev.Value120Y != 0 {
 			b.ptr.axis(b.lay, col, axisVertical, ev.Value120Y, ev.DY)
@@ -988,8 +988,8 @@ func (b *Bar) handlePointer(ev *neferclient.PointerEvent, scale float64, cellW i
 func (b *Bar) Error(err error) { b.log.Warn("wayland", "err", err) }
 
 // Unused events.
-func (b *Bar) OutputAdded(*neferclient.Output) {}
-func (b *Bar) OutputRemoved(uint32)            {}
-func (b *Bar) Locked()                         {}
-func (b *Bar) LockFinished()                   {}
-func (b *Bar) SecretChanged(int)               {}
+func (b *Bar) OutputAdded(*wayland.Output) {}
+func (b *Bar) OutputRemoved(uint32)        {}
+func (b *Bar) Locked()                     {}
+func (b *Bar) LockFinished()               {}
+func (b *Bar) SecretChanged(int)           {}

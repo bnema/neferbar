@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"bnema.dev/nefergui"
+	"bnema.dev/libnefer/gui"
 
 	"github.com/bnema/neferbar/internal/module"
 )
@@ -32,33 +32,33 @@ func newTooltip(title, body string, rows [][]string) *tooltipModel {
 // laid out column by column, so every column is as wide as its widest cell
 // and the cells of a row line up, as long as no cell wraps: a cell wider than
 // the tooltip can be takes two lines and shifts the rest of its column.
-func tooltipView(f *nefergui.Frame, m *tooltipModel) {
+func tooltipView(f *gui.Frame, m *tooltipModel) {
 	col := f.Root().Column()
 	if m.title != "" {
-		col.Text(m.title, nefergui.Class("title"), nefergui.Key("title"))
+		col.Text(m.title, gui.Class("title"), gui.Key("title"))
 	}
 	for i, l := range m.lines {
 		if l == "" {
 			l = " " // keeps the height of a line
 		}
-		col.Text(l, nefergui.Class("body"), nefergui.Key("b"+strconv.Itoa(i)))
+		col.Text(l, gui.Class("body"), gui.Key("b"+strconv.Itoa(i)))
 	}
 	if m.cols == 0 {
 		return
 	}
-	table := col.Row(nefergui.Class("table"), nefergui.Key("table"))
+	table := col.Row(gui.Class("table"), gui.Key("table"))
 	for c := 0; c < m.cols; c++ {
 		class := "value"
 		if c == 0 && m.cols > 1 {
 			class = "key"
 		}
-		cells := table.Column(nefergui.Class(class), nefergui.Key("c"+strconv.Itoa(c)))
+		cells := table.Column(gui.Class(class), gui.Key("c"+strconv.Itoa(c)))
 		for r, row := range m.rows {
 			s := " "
 			if c < len(row) && row[c] != "" {
 				s = row[c]
 			}
-			cells.Text(s, nefergui.Key("r"+strconv.Itoa(r)))
+			cells.Text(s, gui.Key("r"+strconv.Itoa(r)))
 		}
 	}
 }
@@ -151,34 +151,34 @@ const (
 
 // menuView draws the shown level. Activations happen here, while the view
 // runs: Back and submenu entries move the path, other entries record the id.
-func menuView(f *nefergui.Frame, m *menuModel) {
+func menuView(f *gui.Frame, m *menuModel) {
 	parent := f.Root()
 	if m.scroll {
-		parent = parent.Scroll(nefergui.Key("scroll"), nefergui.Inline("height: "+strconv.Itoa(m.scrollH)+"px; scrollbar-width: thin"))
+		parent = parent.Scroll(gui.Key("scroll"), gui.Inline("height: "+strconv.Itoa(m.scrollH)+"px; scrollbar-width: thin"))
 	}
 	col := parent.Column()
 	if m.inSubmenu() {
-		if col.Button(backLabel, nefergui.Key("back"), nefergui.Class("item")).Activated() {
+		if col.Button(backLabel, gui.Key("back"), gui.Class("item")).Activated() {
 			m.pop()
 		}
 	}
 	prefix := m.levelKey()
 	for i, it := range m.level() {
-		key := nefergui.Key(prefix + strconv.Itoa(i))
+		key := gui.Key(prefix + strconv.Itoa(i))
 		switch {
 		case it.Kind == module.KindSeparator:
 			col.Separator(key)
 		case len(it.Items) > 0:
-			if col.Button(it.Label+submenuMark, key, nefergui.Class("item"), nefergui.Disabled(!it.Enabled)).Activated() {
+			if col.Button(it.Label+submenuMark, key, gui.Class("item"), gui.Disabled(!it.Enabled)).Activated() {
 				m.push(i)
 			}
 		case it.Kind == module.KindCheck || it.Kind == module.KindRadio:
 			checked := it.Checked
-			if col.Checkbox(it.Label, &checked, key, nefergui.Class("item"), nefergui.Disabled(!it.Enabled)).Changed() {
+			if col.Checkbox(it.Label, &checked, key, gui.Class("item"), gui.Disabled(!it.Enabled)).Changed() {
 				m.choose(it.ID)
 			}
 		default:
-			if col.Button(it.Label, key, nefergui.Class("item"), nefergui.Disabled(!it.Enabled)).Activated() {
+			if col.Button(it.Label, key, gui.Class("item"), gui.Disabled(!it.Enabled)).Activated() {
 				m.choose(it.ID)
 			}
 		}

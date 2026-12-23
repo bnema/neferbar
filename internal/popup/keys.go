@@ -14,7 +14,7 @@ const (
 type keyAction uint8
 
 const (
-	keyForward  keyAction = iota // pass the key to nefergui unchanged
+	keyForward  keyAction = iota // pass the key to gui unchanged
 	keyNext                      // move the focus to the next entry (Tab)
 	keyPrevious                  // move the focus to the previous entry (Shift+Tab)
 	keyBack                      // leave the submenu
@@ -23,7 +23,7 @@ const (
 
 // mapKey says what a key does. Up and Down walk the entries, Left and
 // BackSpace leave a submenu, Escape dismisses; everything else (Tab, Return,
-// Space…) goes to nefergui. Left and BackSpace do nothing at the top level.
+// Space…) goes to gui. Left and BackSpace do nothing at the top level.
 func mapKey(keysym uint32, inSubmenu bool) keyAction {
 	switch keysym {
 	case keysymDown:

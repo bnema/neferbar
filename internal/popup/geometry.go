@@ -1,13 +1,13 @@
 // Package popup draws the tooltips and menus that interactive modules ask for
 // with control lines (see module.ParseControl). A Host owns at most one popup:
-// an xdg_popup on the bar's layer surface, drawn by a nefergui renderer of its
+// an xdg_popup on the bar's layer surface, drawn by a gui renderer of its
 // own.
 package popup
 
 import (
 	"math"
 
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 )
 
 // Size limits of a popup, in logical pixels.
@@ -21,20 +21,20 @@ const (
 // CellRect is the logical-pixel rectangle of width cells starting at cell
 // start of a row of cellW-physical-pixel cells on a surface of the given
 // scale, rounded outward, height pixels high.
-func CellRect(start, width, cellW int, scale float64, height int32) neferclient.Rect {
+func CellRect(start, width, cellW int, scale float64, height int32) wayland.Rect {
 	const eps = 1e-9
 	x0 := int32(math.Floor(float64(start)*float64(cellW)/scale + eps))
 	x1 := int32(math.Ceil(float64(start+width)*float64(cellW)/scale - eps))
-	return neferclient.Rect{X: x0, Y: 0, Width: x1 - x0, Height: height}
+	return wayland.Rect{X: x0, Y: 0, Width: x1 - x0, Height: height}
 }
 
 // Anchor is the rectangle a popup attaches to: the cells col .. col+width-1
 // of a module whose shown cells start at spanStart and number spanWidth. The
 // request is clamped to the shown cells. It reports false when col lies
 // outside them.
-func Anchor(spanStart, spanWidth, col, width, cellW int, scale float64, height int32) (neferclient.Rect, bool) {
+func Anchor(spanStart, spanWidth, col, width, cellW int, scale float64, height int32) (wayland.Rect, bool) {
 	if col < 0 || col >= spanWidth || width <= 0 || cellW <= 0 || !(scale > 0) {
-		return neferclient.Rect{}, false
+		return wayland.Rect{}, false
 	}
 	width = min(width, spanWidth-col)
 	return CellRect(spanStart+col, width, cellW, scale, height), true
@@ -42,11 +42,11 @@ func Anchor(spanStart, spanWidth, col, width, cellW int, scale float64, height i
 
 // Edge is the anchor edge and the gravity that put a popup on the free side of
 // a bar: below a bar at the top, above a bar at the bottom.
-func Edge(bottomBar bool) neferclient.PopupEdge {
+func Edge(bottomBar bool) wayland.PopupEdge {
 	if bottomBar {
-		return neferclient.EdgeTop
+		return wayland.EdgeTop
 	}
-	return neferclient.EdgeBottom
+	return wayland.EdgeBottom
 }
 
 // Clamp rounds a measured size up to whole pixels and limits the height to
@@ -60,11 +60,11 @@ func Clamp(w, h float64) (cw, ch int32, scroll bool) {
 }
 
 // Placement is where a popup of the given size goes for an anchor.
-func Placement(anchor neferclient.Rect, bottomBar bool, w, h int32) neferclient.PopupPlacement {
+func Placement(anchor wayland.Rect, bottomBar bool, w, h int32) wayland.PopupPlacement {
 	e := Edge(bottomBar)
-	return neferclient.PopupPlacement{
+	return wayland.PopupPlacement{
 		Anchor: anchor, Edge: e, Gravity: e,
-		Adjust: neferclient.AdjustSlideX | neferclient.AdjustFlipY | neferclient.AdjustResizeY,
+		Adjust: wayland.AdjustSlideX | wayland.AdjustFlipY | wayland.AdjustResizeY,
 		Width:  w, Height: h,
 	}
 }

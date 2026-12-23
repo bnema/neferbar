@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"bnema.dev/neferclient"
-	"bnema.dev/nefergui"
+	"bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/wayland"
 
 	"github.com/bnema/neferbar/internal/module"
 )
@@ -27,9 +27,9 @@ const (
 	KindMenu
 )
 
-// guiMods are the modifier bits nefergui knows; neferclient uses the same order.
-const guiMods = neferclient.ModShift | neferclient.ModCtrl | neferclient.ModAlt | neferclient.ModSuper |
-	neferclient.ModCapsLock | neferclient.ModNumLock
+// guiMods are the modifier bits gui knows; libnefer/wayland uses the same order.
+const guiMods = wayland.ModShift | wayland.ModCtrl | wayland.ModAlt | wayland.ModSuper |
+	wayland.ModCapsLock | wayland.ModNumLock
 
 // Request asks the host to open a popup.
 type Request struct {
@@ -39,11 +39,11 @@ type Request struct {
 	// and token for a menu.
 	Ctrl module.Control
 	// Anchor is the part of Parent the popup attaches to, in logical pixels.
-	Anchor    neferclient.Rect
-	Parent    *neferclient.Surface
+	Anchor    wayland.Rect
+	Parent    *wayland.Surface
 	BottomBar bool
 	// Feedback gives the GPU and the formats of the renderer.
-	Feedback *neferclient.Feedback
+	Feedback *wayland.Feedback
 	// Serial is the pointer serial of the press that opened a menu; the menu
 	// grabs the keyboard and the pointer with it.
 	Serial uint32
@@ -58,20 +58,20 @@ type watch struct {
 // Host owns at most one open popup. Everything runs on the bar's loop
 // goroutine, like the Handler methods that feed it.
 type Host struct {
-	conn *neferclient.Conn
-	seat *neferclient.Seat
+	conn *wayland.Conn
+	seat *wayland.Seat
 	log  *slog.Logger
 
 	styles string // path of the stylesheet; "" disables popups
 
 	warm chan struct{} // closed when the warm-up renderer is gone; nil before Warm
 
-	surf *neferclient.Surface
-	sid  neferclient.SurfaceID
-	r    *nefergui.Renderer
-	out  nefergui.Output
+	surf *wayland.Surface
+	sid  wayland.SurfaceID
+	r    *gui.Renderer
+	out  gui.Output
 
-	render func(*nefergui.Output) (bool, error) // Render with the model's view
+	render func(*gui.Output) (bool, error) // Render with the model's view
 	tip    *tooltipModel
 	menu   *menuModel
 
@@ -79,31 +79,31 @@ type Host struct {
 	tipCtl    module.Control // what the open tooltip shows
 	owner     *module.Module
 	ownerGen  uint64
-	anchor    neferclient.Rect
+	anchor    wayland.Rect
 	bottomBar bool
 
 	watched     []watch
-	damage      []neferclient.Rect
+	damage      []wayland.Rect
 	configured  bool
 	canPresent  bool
 	haveAcquire bool
 	inside      bool // the pointer is over the popup
-	cursor      neferclient.CursorShape
+	cursor      wayland.CursorShape
 }
 
 // NewHost makes a host for conn.
-func NewHost(conn *neferclient.Conn, log *slog.Logger) *Host {
-	return &Host{conn: conn, seat: conn.Seat(), log: log, cursor: neferclient.CursorDefault}
+func NewHost(conn *wayland.Conn, log *slog.Logger) *Host {
+	return &Host{conn: conn, seat: conn.Seat(), log: log, cursor: wayland.CursorDefault}
 }
 
 // SetStyles sets the stylesheet path (see WriteCSS). An empty path disables
 // popups. An open popup keeps the sheet it was built with.
 func (h *Host) SetStyles(path string) { h.styles = path }
 
-func formats(fb *neferclient.Feedback) []nefergui.Format {
-	out := make([]nefergui.Format, len(fb.Formats))
+func formats(fb *wayland.Feedback) []gui.Format {
+	out := make([]gui.Format, len(fb.Formats))
 	for i, f := range fb.Formats {
-		out[i] = nefergui.Format{FourCC: f.FourCC, Modifier: f.Modifier}
+		out[i] = gui.Format{FourCC: f.FourCC, Modifier: f.Modifier}
 	}
 	return out
 }
@@ -111,16 +111,16 @@ func formats(fb *neferclient.Feedback) []nefergui.Format {
 // Warm loads the GPU libraries on another goroutine so the first popup opens
 // quickly: the first renderer of a process takes about half a second, later
 // ones a fraction of that. It does nothing when called again.
-func (h *Host) Warm(fb *neferclient.Feedback) {
+func (h *Host) Warm(fb *wayland.Feedback) {
 	if h.warm != nil || fb == nil {
 		return
 	}
 	h.warm = make(chan struct{})
-	cfg := nefergui.RendererConfig{MainDevice: fb.MainDevice, Formats: formats(fb)}
+	cfg := gui.RendererConfig{MainDevice: fb.MainDevice, Formats: formats(fb)}
 	done := h.warm
 	go func() {
 		defer close(done)
-		r, err := nefergui.NewRenderer(cfg)
+		r, err := gui.NewRenderer(cfg)
 		if err != nil {
 			h.log.Debug("popup warm-up failed", "err", err)
 			return
@@ -209,7 +209,7 @@ func (h *Host) OwnerRestarted() bool {
 }
 
 // Is reports whether id is the open popup's surface.
-func (h *Host) Is(id neferclient.SurfaceID) bool { return h != nil && h.r != nil && id == h.sid }
+func (h *Host) Is(id wayland.SurfaceID) bool { return h != nil && h.r != nil && id == h.sid }
 
 // Wake is signaled when the popup renderer needs a Render from another
 // goroutine; nil when no popup is open.
@@ -224,7 +224,7 @@ func (h *Host) Wake() <-chan struct{} {
 func (h *Host) Pending() bool { return h != nil && h.r != nil && h.r.Pending() }
 
 // measure sizes the model of the open popup.
-func (h *Host) measure(r *nefergui.Renderer) (w, ht int32, scroll bool, err error) {
+func (h *Host) measure(r *gui.Renderer) (w, ht int32, scroll bool, err error) {
 	var fw, fh float64
 	switch h.kind {
 	case KindTooltip:
@@ -259,7 +259,7 @@ func (h *Host) Open(req Request) error {
 	if !h.waitWarm(req.Kind) {
 		return nil // the GPU libraries are still loading: skip this tooltip
 	}
-	r, err := nefergui.NewRenderer(nefergui.RendererConfig{MainDevice: req.Feedback.MainDevice, Formats: formats(req.Feedback), Styles: h.styles})
+	r, err := gui.NewRenderer(gui.RendererConfig{MainDevice: req.Feedback.MainDevice, Formats: formats(req.Feedback), Styles: h.styles})
 	if err != nil {
 		return fmt.Errorf("popup: %w", err)
 	}
@@ -268,10 +268,10 @@ func (h *Host) Open(req Request) error {
 	switch req.Kind {
 	case KindTooltip:
 		h.tip = newTooltip(req.Ctrl.Title, req.Ctrl.Body, req.Ctrl.Rows)
-		h.render = func(out *nefergui.Output) (bool, error) { return r.Render(out, h.tip, tooltipView) }
+		h.render = func(out *gui.Output) (bool, error) { return r.Render(out, h.tip, tooltipView) }
 	default:
 		h.menu = newMenu(req.Ctrl.Items, req.Ctrl.Click)
-		h.render = func(out *nefergui.Output) (bool, error) { return r.Render(out, h.menu, menuView) }
+		h.render = func(out *gui.Output) (bool, error) { return r.Render(out, h.menu, menuView) }
 	}
 	w, ht, _, err := h.measure(r)
 	if err != nil {
@@ -282,7 +282,7 @@ func (h *Host) Open(req Request) error {
 	h.anchor, h.bottomBar = req.Anchor, req.BottomBar
 	h.owner, h.ownerGen = req.Owner, req.Owner.Gen()
 	grab := req.Kind == KindMenu
-	surf, err := h.conn.NewPopup(neferclient.PopupConfig{
+	surf, err := h.conn.NewPopup(wayland.PopupConfig{
 		Parent: req.Parent, Place: Placement(req.Anchor, req.BottomBar, w, ht), Grab: grab, Serial: req.Serial,
 	})
 	if err != nil {
@@ -293,7 +293,7 @@ func (h *Host) Open(req Request) error {
 	h.surf, h.sid = surf, surf.ID()
 	if req.Kind == KindTooltip {
 		// A tooltip is never clicked: the pointer goes through it.
-		if err = surf.SetInputRegion([]neferclient.Rect{}); err != nil {
+		if err = surf.SetInputRegion([]wayland.Rect{}); err != nil {
 			h.Close()
 			return fmt.Errorf("popup: %w", err)
 		}
@@ -304,7 +304,7 @@ func (h *Host) Open(req Request) error {
 // reset forgets everything about the open popup; the caller has closed its
 // renderer and surface.
 func (h *Host) reset() {
-	*h = Host{conn: h.conn, seat: h.seat, log: h.log, styles: h.styles, warm: h.warm, cursor: neferclient.CursorDefault}
+	*h = Host{conn: h.conn, seat: h.seat, log: h.log, styles: h.styles, warm: h.warm, cursor: wayland.CursorDefault}
 }
 
 // Close dismisses the open popup. A menu that was not used tells its script
@@ -382,27 +382,27 @@ func (h *Host) FDReady(id uint64) {
 }
 
 // Pointer feeds a pointer event over the popup to its renderer.
-func (h *Host) Pointer(ev *neferclient.PointerEvent) {
+func (h *Host) Pointer(ev *wayland.PointerEvent) {
 	if h.r == nil {
 		return
 	}
-	in := nefergui.Input{X: ev.X, Y: ev.Y}
+	in := gui.Input{X: ev.X, Y: ev.Y}
 	switch ev.Kind {
-	case neferclient.PointerEnter:
+	case wayland.PointerEnter:
 		h.inside = true
-		in.Kind = nefergui.InputPointerMotion
+		in.Kind = gui.InputPointerMotion
 		h.applyCursor() // the shape is only valid after the enter
-	case neferclient.PointerMotion:
-		in.Kind = nefergui.InputPointerMotion
-	case neferclient.PointerLeave:
+	case wayland.PointerMotion:
+		in.Kind = gui.InputPointerMotion
+	case wayland.PointerLeave:
 		h.inside = false
-		in.Kind = nefergui.InputPointerLeave
-	case neferclient.PointerButton:
-		in.Kind, in.Button = nefergui.InputPointerRelease, ev.Button
+		in.Kind = gui.InputPointerLeave
+	case wayland.PointerButton:
+		in.Kind, in.Button = gui.InputPointerRelease, ev.Button
 		if ev.Pressed {
-			in.Kind = nefergui.InputPointerPress
+			in.Kind = gui.InputPointerPress
 		}
-	case neferclient.PointerAxis:
+	case wayland.PointerAxis:
 		axisInput(&in, ev)
 	default:
 		return
@@ -413,31 +413,31 @@ func (h *Host) Pointer(ev *neferclient.PointerEvent) {
 // axisInput fills in with a PointerAxis event. There is one per wl_pointer
 // frame; a stop-only frame (zero deltas) is forwarded too: it ends a touchpad
 // scroll into a fling.
-func axisInput(in *nefergui.Input, ev *neferclient.PointerEvent) {
-	in.Kind, in.DX, in.DY = nefergui.InputPointerAxis, ev.DX, ev.DY
+func axisInput(in *gui.Input, ev *wayland.PointerEvent) {
+	in.Kind, in.DX, in.DY = gui.InputPointerAxis, ev.DX, ev.DY
 	in.Source = axisSource(ev.Source)
 	in.Value120X, in.Value120Y = ev.Value120X, ev.Value120Y
 	in.StopX, in.StopY = ev.StopX, ev.StopY
 	in.Time = time.Duration(ev.Time) * time.Millisecond
 }
 
-// axisSource converts a neferclient axis source.
-func axisSource(s neferclient.AxisSource) nefergui.AxisSource {
+// axisSource converts a libnefer/wayland axis source.
+func axisSource(s wayland.AxisSource) gui.AxisSource {
 	switch s {
-	case neferclient.AxisSourceWheel:
-		return nefergui.AxisSourceWheel
-	case neferclient.AxisSourceFinger:
-		return nefergui.AxisSourceFinger
-	case neferclient.AxisSourceContinuous:
-		return nefergui.AxisSourceContinuous
-	case neferclient.AxisSourceWheelTilt:
-		return nefergui.AxisSourceWheelTilt
+	case wayland.AxisSourceWheel:
+		return gui.AxisSourceWheel
+	case wayland.AxisSourceFinger:
+		return gui.AxisSourceFinger
+	case wayland.AxisSourceContinuous:
+		return gui.AxisSourceContinuous
+	case wayland.AxisSourceWheelTilt:
+		return gui.AxisSourceWheelTilt
 	}
-	return nefergui.AxisSourceUnknown
+	return gui.AxisSourceUnknown
 }
 
 // Key feeds a key event to the popup. A menu maps its navigation keys first.
-func (h *Host) Key(ev *neferclient.KeyEvent) {
+func (h *Host) Key(ev *wayland.KeyEvent) {
 	if h.r == nil {
 		return
 	}
@@ -445,11 +445,11 @@ func (h *Host) Key(ev *neferclient.KeyEvent) {
 		switch act := mapKey(ev.Keysym, h.menu.inSubmenu()); act {
 		case keyNext, keyPrevious:
 			if ev.Pressed { // the repeats of a held arrow walk on
-				mods := nefergui.Modifiers(0)
+				mods := gui.Modifiers(0)
 				if act == keyPrevious {
-					mods = nefergui.ModShift
+					mods = gui.ModShift
 				}
-				h.r.Input(&nefergui.Input{Kind: nefergui.InputKey, Keysym: keysymTab, Pressed: true, Modifiers: mods})
+				h.r.Input(&gui.Input{Kind: gui.InputKey, Keysym: keysymTab, Pressed: true, Modifiers: mods})
 			}
 			return
 		case keyBack:
@@ -464,13 +464,13 @@ func (h *Host) Key(ev *neferclient.KeyEvent) {
 			return
 		}
 	}
-	h.r.Input(&nefergui.Input{
-		Kind:      nefergui.InputKey,
+	h.r.Input(&gui.Input{
+		Kind:      gui.InputKey,
 		Keysym:    ev.Keysym,
 		Text:      ev.Text, // valid only during the call, as for Input
 		Pressed:   ev.Pressed,
 		Repeat:    ev.Repeat,
-		Modifiers: nefergui.Modifiers(ev.Modifiers & guiMods),
+		Modifiers: gui.Modifiers(ev.Modifiers & guiMods),
 	})
 }
 
@@ -479,11 +479,11 @@ func (h *Host) KeyboardFocus(focused bool) {
 	if h.r == nil {
 		return
 	}
-	kind := nefergui.InputFocusOut
+	kind := gui.InputFocusOut
 	if focused {
-		kind = nefergui.InputFocusIn
+		kind = gui.InputFocusIn
 	}
-	h.r.Input(&nefergui.Input{Kind: kind})
+	h.r.Input(&gui.Input{Kind: kind})
 }
 
 // Draw renders and presents the popup when something changed, and carries out
@@ -545,7 +545,7 @@ func (h *Host) levelChanged() {
 	h.r.Invalidate()
 }
 
-// present hands the frame in h.out to the compositor, as nefergui's demo does.
+// present hands the frame in h.out to the compositor, as gui's demo does.
 func (h *Host) present() error {
 	out := &h.out
 	// A resize retired buffers: stop watching and destroy them first.
@@ -571,12 +571,12 @@ func (h *Host) present() error {
 		if out.Buffer >= FDBase {
 			return fmt.Errorf("buffer id %d is out of range", out.Buffer)
 		}
-		buf := neferclient.Buffer{
+		buf := wayland.Buffer{
 			Width: out.Width, Height: out.Height, FourCC: out.FourCC, Modifier: out.Modifier,
 			PlaneCount: out.PlaneCount,
 		}
 		for i, p := range out.Planes {
-			buf.Planes[i] = neferclient.Plane{FD: p.FD, Offset: p.Offset, Stride: p.Stride}
+			buf.Planes[i] = wayland.Plane{FD: p.FD, Offset: p.Offset, Stride: p.Stride}
 		}
 		if err := h.surf.ImportBuffer(out.Buffer, &buf); err != nil {
 			return fmt.Errorf("import buffer: %w", err)
@@ -600,9 +600,9 @@ func (h *Host) present() error {
 	}
 	h.damage = h.damage[:0]
 	for _, r := range out.Damage {
-		h.damage = append(h.damage, neferclient.Rect{X: r.X, Y: r.Y, Width: r.Width, Height: r.Height})
+		h.damage = append(h.damage, wayland.Rect{X: r.X, Y: r.Y, Width: r.Width, Height: r.Height})
 	}
-	err := h.surf.Present(&neferclient.Present{
+	err := h.surf.Present(&wayland.Present{
 		Buffer:          out.Buffer,
 		AcquireTimeline: out.Acquire.ID,
 		ReleaseTimeline: out.Release.ID,
@@ -622,14 +622,14 @@ func (h *Host) present() error {
 // pointer is over the popup.
 func (h *Host) applyCursor() {
 	switch h.out.Cursor {
-	case nefergui.CursorPointer:
-		h.cursor = neferclient.CursorPointer
-	case nefergui.CursorText:
-		h.cursor = neferclient.CursorText
-	case nefergui.CursorNotAllowed:
-		h.cursor = neferclient.CursorNotAllowed
+	case gui.CursorPointer:
+		h.cursor = wayland.CursorPointer
+	case gui.CursorText:
+		h.cursor = wayland.CursorText
+	case gui.CursorNotAllowed:
+		h.cursor = wayland.CursorNotAllowed
 	default:
-		h.cursor = neferclient.CursorDefault
+		h.cursor = wayland.CursorDefault
 	}
 	if !h.inside {
 		return

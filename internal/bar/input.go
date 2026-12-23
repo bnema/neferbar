@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 
 	"github.com/bnema/neferbar/internal/layout"
 	"github.com/bnema/neferbar/internal/module"
@@ -224,7 +224,7 @@ func (a *wheelAcc) add(axis uint32, value120 int32, delta float64) int32 {
 
 // inputRect is the logical-pixel rectangle of a span of cells: rounded
 // outward, full surface height.
-func inputRect(start, width, cellW int, scale float64, height int32) neferclient.Rect {
+func inputRect(start, width, cellW int, scale float64, height int32) wayland.Rect {
 	return popup.CellRect(start, width, cellW, scale, height)
 }
 
@@ -238,7 +238,7 @@ type inputKey struct {
 // inputRegion tracks the spans the compositor was last told about.
 type inputRegion struct {
 	spans, last []layout.Span
-	rects       []neferclient.Rect
+	rects       []wayland.Rect
 	key         inputKey
 }
 
@@ -251,7 +251,7 @@ func (r *inputRegion) reset() {
 // update collects the spans of the interactive modules and reports whether the
 // input rectangles differ from the last ones; if so rects holds the new ones
 // (non-nil, possibly empty). It allocates only while the slices grow.
-func (r *inputRegion) update(lay *layout.Layout, key inputKey) (rects []neferclient.Rect, changed bool) {
+func (r *inputRegion) update(lay *layout.Layout, key inputKey) (rects []wayland.Rect, changed bool) {
 	r.spans = lay.Spans(r.spans[:0])
 	r.spans = slices.DeleteFunc(r.spans, func(s layout.Span) bool { return !s.M.Interactive })
 	if key == r.key && slices.Equal(r.spans, r.last) {
@@ -266,7 +266,7 @@ func (r *inputRegion) update(lay *layout.Layout, key inputKey) (rects []nefercli
 		r.rects = append(r.rects, inputRect(s.Start, s.Width, key.cellW, key.scale, key.height))
 	}
 	if r.rects == nil {
-		r.rects = []neferclient.Rect{}
+		r.rects = []wayland.Rect{}
 	}
 	r.last = append(r.last[:0], r.spans...)
 	r.key = key

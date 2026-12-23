@@ -2,7 +2,7 @@
 package layout
 
 import (
-	vt "bnema.dev/vev-vt"
+	"bnema.dev/libnefer/vt"
 
 	"github.com/bnema/neferbar/internal/glyph"
 	"github.com/bnema/neferbar/internal/gpu"

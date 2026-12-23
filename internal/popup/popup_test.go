@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"bnema.dev/neferclient"
-	"bnema.dev/nefergui"
+	"bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/wayland"
 
 	"github.com/bnema/neferbar/internal/module"
 )
@@ -19,11 +19,11 @@ import (
 func TestCellRectRoundsOutward(t *testing.T) {
 	// Scale 1.6, 13 px cells: a cell is 8.125 logical px wide.
 	got := CellRect(2, 1, 13, 1.6, 20)
-	if want := (neferclient.Rect{X: 16, Y: 0, Width: 9, Height: 20}); got != want { // [16.25, 24.375) -> [16, 25)
+	if want := (wayland.Rect{X: 16, Y: 0, Width: 9, Height: 20}); got != want { // [16.25, 24.375) -> [16, 25)
 		t.Fatalf("CellRect = %+v, want %+v", got, want)
 	}
 	got = CellRect(0, 4, 10, 1, 24)
-	if want := (neferclient.Rect{X: 0, Y: 0, Width: 40, Height: 24}); got != want {
+	if want := (wayland.Rect{X: 0, Y: 0, Width: 40, Height: 24}); got != want {
 		t.Fatalf("CellRect = %+v, want %+v", got, want)
 	}
 }
@@ -31,7 +31,7 @@ func TestCellRectRoundsOutward(t *testing.T) {
 func TestAnchorIsClampedToTheShownCells(t *testing.T) {
 	// The module shows cells 10..13 (4 cells) of the row; 10 px cells at scale 1.
 	r, ok := Anchor(10, 4, 1, 2, 10, 1, 20)
-	if !ok || r != (neferclient.Rect{X: 110, Width: 20, Height: 20}) {
+	if !ok || r != (wayland.Rect{X: 110, Width: 20, Height: 20}) {
 		t.Fatalf("Anchor = %+v %v", r, ok)
 	}
 	// A width that runs past the shown cells is cut at the module's edge.
@@ -53,14 +53,14 @@ func TestAnchorIsClampedToTheShownCells(t *testing.T) {
 }
 
 func TestEdgeFollowsTheBarPosition(t *testing.T) {
-	if Edge(false) != neferclient.EdgeBottom || Edge(true) != neferclient.EdgeTop {
+	if Edge(false) != wayland.EdgeBottom || Edge(true) != wayland.EdgeTop {
 		t.Fatal("a top bar opens below, a bottom bar above")
 	}
-	p := Placement(neferclient.Rect{Width: 1, Height: 1}, true, 100, 50)
-	if p.Edge != neferclient.EdgeTop || p.Gravity != neferclient.EdgeTop || p.Width != 100 || p.Height != 50 {
+	p := Placement(wayland.Rect{Width: 1, Height: 1}, true, 100, 50)
+	if p.Edge != wayland.EdgeTop || p.Gravity != wayland.EdgeTop || p.Width != 100 || p.Height != 50 {
 		t.Fatalf("placement = %+v", p)
 	}
-	want := neferclient.AdjustSlideX | neferclient.AdjustFlipY | neferclient.AdjustResizeY
+	want := wayland.AdjustSlideX | wayland.AdjustFlipY | wayland.AdjustResizeY
 	if p.Adjust != want {
 		t.Fatalf("adjust = %v, want %v", p.Adjust, want)
 	}
@@ -264,9 +264,9 @@ func TestMapKey(t *testing.T) {
 		{keysymBackSpace, true, keyBack, "BackSpace leaves a submenu"},
 		{keysymLeft, false, keyForward, "Left does nothing at the top"},
 		{keysymBackSpace, false, keyForward, "BackSpace does nothing at the top"},
-		{keysymTab, false, keyForward, "Tab goes to nefergui"},
-		{0x20, false, keyForward, "Space goes to nefergui"},
-		{0xff0d, true, keyForward, "Return goes to nefergui"},
+		{keysymTab, false, keyForward, "Tab goes to gui"},
+		{0x20, false, keyForward, "Space goes to gui"},
+		{0xff0d, true, keyForward, "Return goes to gui"},
 	} {
 		if got := mapKey(c.sym, c.sub); got != c.want {
 			t.Errorf("%s: mapKey(%#x, %v) = %d, want %d", c.comment, c.sym, c.sub, got, c.want)
@@ -348,23 +348,23 @@ func TestFitToScrollsAMenuThatCannotBeResized(t *testing.T) {
 
 func TestAxisInputForwardsTheWholeFrame(t *testing.T) {
 	for _, c := range []struct {
-		ev   neferclient.PointerEvent
-		want nefergui.Input
+		ev   wayland.PointerEvent
+		want gui.Input
 	}{
-		{neferclient.PointerEvent{DY: 15, Value120Y: 120, Source: neferclient.AxisSourceWheel, Time: 40},
-			nefergui.Input{Kind: nefergui.InputPointerAxis, DY: 15, Value120Y: 120, Source: nefergui.AxisSourceWheel, Time: 40 * time.Millisecond}},
-		{neferclient.PointerEvent{DX: -3, Source: neferclient.AxisSourceFinger},
-			nefergui.Input{Kind: nefergui.InputPointerAxis, DX: -3, Source: nefergui.AxisSourceFinger}},
-		{neferclient.PointerEvent{Source: neferclient.AxisSourceFinger, StopX: true, StopY: true},
-			nefergui.Input{Kind: nefergui.InputPointerAxis, Source: nefergui.AxisSourceFinger, StopX: true, StopY: true}},
-		{neferclient.PointerEvent{DY: 2, Source: neferclient.AxisSourceContinuous},
-			nefergui.Input{Kind: nefergui.InputPointerAxis, DY: 2, Source: nefergui.AxisSourceContinuous}},
-		{neferclient.PointerEvent{DX: 15, Value120X: 120, Source: neferclient.AxisSourceWheelTilt},
-			nefergui.Input{Kind: nefergui.InputPointerAxis, DX: 15, Value120X: 120, Source: nefergui.AxisSourceWheelTilt}},
-		{neferclient.PointerEvent{DY: 1},
-			nefergui.Input{Kind: nefergui.InputPointerAxis, DY: 1, Source: nefergui.AxisSourceUnknown}},
+		{wayland.PointerEvent{DY: 15, Value120Y: 120, Source: wayland.AxisSourceWheel, Time: 40},
+			gui.Input{Kind: gui.InputPointerAxis, DY: 15, Value120Y: 120, Source: gui.AxisSourceWheel, Time: 40 * time.Millisecond}},
+		{wayland.PointerEvent{DX: -3, Source: wayland.AxisSourceFinger},
+			gui.Input{Kind: gui.InputPointerAxis, DX: -3, Source: gui.AxisSourceFinger}},
+		{wayland.PointerEvent{Source: wayland.AxisSourceFinger, StopX: true, StopY: true},
+			gui.Input{Kind: gui.InputPointerAxis, Source: gui.AxisSourceFinger, StopX: true, StopY: true}},
+		{wayland.PointerEvent{DY: 2, Source: wayland.AxisSourceContinuous},
+			gui.Input{Kind: gui.InputPointerAxis, DY: 2, Source: gui.AxisSourceContinuous}},
+		{wayland.PointerEvent{DX: 15, Value120X: 120, Source: wayland.AxisSourceWheelTilt},
+			gui.Input{Kind: gui.InputPointerAxis, DX: 15, Value120X: 120, Source: gui.AxisSourceWheelTilt}},
+		{wayland.PointerEvent{DY: 1},
+			gui.Input{Kind: gui.InputPointerAxis, DY: 1, Source: gui.AxisSourceUnknown}},
 	} {
-		var in nefergui.Input
+		var in gui.Input
 		axisInput(&in, &c.ev)
 		if !reflect.DeepEqual(in, c.want) {
 			t.Errorf("axisInput(%+v) = %+v, want %+v", c.ev, in, c.want)

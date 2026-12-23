@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 
 	"github.com/bnema/neferbar/internal/layout"
 	"github.com/bnema/neferbar/internal/module"
@@ -131,14 +131,14 @@ func TestInputRect(t *testing.T) {
 	// Scale 1.6, 13 px cells: columns 2..4 are physical px 26..65, logical
 	// 16.25..40.625, rounded outward.
 	got := inputRect(2, 3, 13, 1.6, 24)
-	want := neferclient.Rect{X: 16, Y: 0, Width: 25, Height: 24}
+	want := wayland.Rect{X: 16, Y: 0, Width: 25, Height: 24}
 	if got != want {
 		t.Fatalf("rect = %+v, want %+v", got, want)
 	}
-	if got = inputRect(0, 4, 10, 1, 20); got != (neferclient.Rect{X: 0, Y: 0, Width: 40, Height: 20}) {
+	if got = inputRect(0, 4, 10, 1, 20); got != (wayland.Rect{X: 0, Y: 0, Width: 40, Height: 20}) {
 		t.Fatalf("exact rect = %+v", got)
 	}
-	if got = inputRect(3, 2, 10, 2, 20); got != (neferclient.Rect{X: 15, Y: 0, Width: 10, Height: 20}) {
+	if got = inputRect(3, 2, 10, 2, 20); got != (wayland.Rect{X: 15, Y: 0, Width: 10, Height: 20}) {
 		t.Fatalf("scale 2 rect = %+v", got)
 	}
 }
@@ -148,7 +148,7 @@ func TestInputRegionUpdates(t *testing.T) {
 	var in inputRegion
 	key := inputKey{cellW: 10, scale: 1, height: 20}
 	rects, changed := in.update(r.lay, key)
-	want := []neferclient.Rect{{X: 0, Y: 0, Width: 40, Height: 20}}
+	want := []wayland.Rect{{X: 0, Y: 0, Width: 40, Height: 20}}
 	if !changed || !slices.Equal(rects, want) {
 		t.Fatalf("first update = %+v, %v; want %+v", rects, changed, want)
 	}
@@ -240,43 +240,43 @@ func TestFailedInputRegionIsRetried(t *testing.T) {
 func TestAxisStopClearsTheTouchpadRemainder(t *testing.T) {
 	r := newInputRig(t)
 	b := &Bar{lay: r.lay, sid: 1}
-	axis := func(ev neferclient.PointerEvent) {
-		ev.Surface, ev.Kind, ev.X = 1, neferclient.PointerAxis, 1
+	axis := func(ev wayland.PointerEvent) {
+		ev.Surface, ev.Kind, ev.X = 1, wayland.PointerAxis, 1
 		b.handlePointer(&ev, 1, 10)
 	}
-	axis(neferclient.PointerEvent{DY: 10}) // 10 of 15 px: no step yet
-	axis(neferclient.PointerEvent{StopY: true})
-	axis(neferclient.PointerEvent{DY: 10}) // would complete a step if 10 were kept
+	axis(wayland.PointerEvent{DY: 10}) // 10 of 15 px: no step yet
+	axis(wayland.PointerEvent{StopY: true})
+	axis(wayland.PointerEvent{DY: 10}) // would complete a step if 10 were kept
 	if got := drain(r.a); len(got) != 0 {
 		t.Fatalf("lines = %q; the remainder crossed a gesture", got)
 	}
-	axis(neferclient.PointerEvent{DY: 10})
+	axis(wayland.PointerEvent{DY: 10})
 	if got := drain(r.a); !slices.Equal(got, []string{"scroll down 1 0"}) {
 		t.Fatalf("lines = %q, want one step", got)
 	}
 	// Stopping the other axis leaves this one alone.
-	axis(neferclient.PointerEvent{DY: 10})
-	axis(neferclient.PointerEvent{StopX: true})
-	axis(neferclient.PointerEvent{DY: 5})
+	axis(wayland.PointerEvent{DY: 10})
+	axis(wayland.PointerEvent{StopX: true})
+	axis(wayland.PointerEvent{DY: 5})
 	if got := drain(r.a); !slices.Equal(got, []string{"scroll down 1 0"}) {
 		t.Fatalf("lines = %q; the other axis's stop cleared this one", got)
 	}
 	// Within one frame the delta counts before the stop clears the rest.
 	b.ptr.wheel.reset()
-	axis(neferclient.PointerEvent{DY: 10, StopY: true})
-	axis(neferclient.PointerEvent{DY: 10})
+	axis(wayland.PointerEvent{DY: 10, StopY: true})
+	axis(wayland.PointerEvent{DY: 10})
 	if got := drain(r.a); len(got) != 0 {
 		t.Fatalf("lines = %q; the stopped frame's remainder was kept", got)
 	}
 	// StopX clears the horizontal remainder.
-	axis(neferclient.PointerEvent{DX: 10, StopX: true})
-	axis(neferclient.PointerEvent{DX: 10})
+	axis(wayland.PointerEvent{DX: 10, StopX: true})
+	axis(wayland.PointerEvent{DX: 10})
 	if got := drain(r.a); len(got) != 0 {
 		t.Fatalf("lines = %q; the horizontal remainder crossed a gesture", got)
 	}
 	b.ptr.wheel.reset()
 	// A frame with both axes scrolls both; a wheel frame counts notches.
-	axis(neferclient.PointerEvent{DX: 15, DY: 15, Value120X: 120, Value120Y: -120, Source: neferclient.AxisSourceWheel})
+	axis(wayland.PointerEvent{DX: 15, DY: 15, Value120X: 120, Value120Y: -120, Source: wayland.AxisSourceWheel})
 	if got := drain(r.a); !slices.Equal(got, []string{"scroll up 1 0", "scroll right 1 0"}) {
 		t.Fatalf("lines = %q, want one step on each axis", got)
 	}
@@ -344,17 +344,17 @@ func TestPointerFiltersSurfaceAndUsesFractionalScale(t *testing.T) {
 	r := newInputRig(t) // a: columns 0-3, b: 4-7
 	b := &Bar{lay: r.lay, sid: 5}
 	// Another surface (a popup): ignored before the bar's size is even read.
-	b.Pointer(&neferclient.PointerEvent{Surface: 9, Kind: neferclient.PointerMotion, X: 1})
+	b.Pointer(&wayland.PointerEvent{Surface: 9, Kind: wayland.PointerMotion, X: 1})
 	if got := drain(r.a); len(got) != 0 || b.ptr.hover != nil {
 		t.Fatalf("a foreign surface moved the hover: %q", got)
 	}
 	// Logical x 30 at scale 1.6 and 13 px cells is column 3 (physical px 48).
-	b.handlePointer(&neferclient.PointerEvent{Surface: 5, Kind: neferclient.PointerMotion, X: 30}, 1.6, 13)
+	b.handlePointer(&wayland.PointerEvent{Surface: 5, Kind: wayland.PointerMotion, X: 30}, 1.6, 13)
 	// Logical x 33 is column 4: the non-interactive module, so a leave.
-	b.handlePointer(&neferclient.PointerEvent{Surface: 5, Kind: neferclient.PointerMotion, X: 33}, 1.6, 13)
-	b.handlePointer(&neferclient.PointerEvent{Surface: 5, Kind: neferclient.PointerMotion, X: 8.2}, 1.6, 13)
-	b.handlePointer(&neferclient.PointerEvent{Surface: 5, Kind: neferclient.PointerButton, Button: btnRight, Pressed: true, X: 8.2}, 1.6, 13)
-	b.handlePointer(&neferclient.PointerEvent{Surface: 5, Kind: neferclient.PointerButton, Button: btnRight, Pressed: false, X: 8.2}, 1.6, 13)
+	b.handlePointer(&wayland.PointerEvent{Surface: 5, Kind: wayland.PointerMotion, X: 33}, 1.6, 13)
+	b.handlePointer(&wayland.PointerEvent{Surface: 5, Kind: wayland.PointerMotion, X: 8.2}, 1.6, 13)
+	b.handlePointer(&wayland.PointerEvent{Surface: 5, Kind: wayland.PointerButton, Button: btnRight, Pressed: true, X: 8.2}, 1.6, 13)
+	b.handlePointer(&wayland.PointerEvent{Surface: 5, Kind: wayland.PointerButton, Button: btnRight, Pressed: false, X: 8.2}, 1.6, 13)
 	want := []string{"hover 3", "leave", "hover 1", "click right 1 1"}
 	if got := drain(r.a); !slices.Equal(got, want) {
 		t.Fatalf("lines = %q, want %q", got, want)

@@ -21,7 +21,7 @@ import (
 	"strings"
 	"sync"
 
-	vt "bnema.dev/vev-vt"
+	"bnema.dev/libnefer/vt"
 	"bnema.dev/zerobus"
 )
 
