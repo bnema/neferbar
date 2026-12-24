@@ -1,7 +1,6 @@
 package module
 
 import (
-	"bytes"
 	"context"
 	"github.com/bnema/neferbar/internal/racecheck"
 	"log/slog"
@@ -49,22 +48,27 @@ func TestPublishWakesWithoutBlocking(t *testing.T) {
 	}
 }
 
+// A real shell runs the script, so the deadline is only a safety net.
 func TestRunStreamsAndRestarts(t *testing.T) {
+	// The first run exits at once. The second one stays alive after its frame:
+	// Take merges a frame with the exit that follows it when it comes late.
+	marker := filepath.Join(t.TempDir(), "ran")
+	script := "if [ -e '" + marker + "' ]; then echo second; exec sleep 60; fi; : > '" + marker + "'; echo first"
 	wake := make(chan struct{}, 1)
-	m := New("t", Left, "printf 'hello\\n'", wake, slog.New(slog.DiscardHandler))
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	m := New("t", Left, script, wake, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(context.Background())
+	m.Start(ctx)
+	defer m.Wait(5 * time.Second)
 	defer cancel()
-	go m.Run(ctx)
-	var seen int
-	deadline := time.After(4 * time.Second)
-	for seen < 2 { // the script exits at once; it must be restarted
+	deadline := time.After(30 * time.Second)
+	for {
 		select {
 		case <-wake:
-			if b, ch, failed := m.Take(nil); ch && !failed && bytes.Equal(b, []byte("hello")) {
-				seen++
+			if b, changed, failed := m.Take(nil); changed && !failed && string(b) == "second" {
+				return
 			}
 		case <-deadline:
-			t.Fatalf("saw %d frames, want 2 (restart)", seen)
+			t.Fatal("no frame from a second run of the script")
 		}
 	}
 }
