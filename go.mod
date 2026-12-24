@@ -6,8 +6,8 @@ require (
 	bnema.dev/go-wayland-bindings v0.2.0
 	bnema.dev/kvconf v0.2.0
 	bnema.dev/libnefer/gui v0.20.0
-	bnema.dev/libnefer/vt v0.10.0
-	bnema.dev/libnefer/wayland v0.11.0
+	bnema.dev/libnefer/vt v0.10.1
+	bnema.dev/libnefer/wayland v0.11.1
 	bnema.dev/purego-vulkan v0.8.0
 	bnema.dev/wlturbo v0.7.0
 	bnema.dev/zerobus v0.6.0
